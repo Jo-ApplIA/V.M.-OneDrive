@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>V.M.-OneDrive</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; overflow: hidden; height: 100vh; }
+  #lockscreen { position: fixed; inset: 0; background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; z-index: 100; }
+  #lockscreen h1 { margin-bottom: 16px; font-weight: 300; }
+  #lockscreen input { padding: 10px 14px; border-radius: 8px; border: none; width: 240px; font-size: 16px; text-align: center; }
+  #lockscreen button { margin-top: 12px; padding: 10px 24px; border: none; border-radius: 8px; background: #4fc3f7; color: #06263a; font-weight: 600; cursor: pointer; }
+  #lockscreen .err { color: #ff8a80; margin-top: 8px; min-height: 20px; font-size: 14px; }
+  #desktop { display: none; height: 100vh; background: linear-gradient(135deg,#1a2980,#26d0ce); position: relative; }
+  .icons { position: absolute; top: 16px; left: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .icon { width: 84px; text-align: center; color: #fff; cursor: pointer; user-select: none; font-size: 13px; }
+  .icon .glyph { font-size: 34px; background: rgba(255,255,255,.15); border-radius: 12px; padding: 8px 0; }
+  .window { position: absolute; background: #fff; border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+    min-width: 320px; min-height: 220px; display: flex; flex-direction: column; overflow: hidden; }
+  .titlebar { background: #102a43; color: #fff; padding: 8px 12px; cursor: move; display: flex; justify-content: space-between; font-size: 14px; }
+  .titlebar .close { cursor: pointer; padding: 0 6px; }
+  .content { flex: 1; overflow: auto; }
+  #taskbar { position: fixed; bottom: 0; left: 0; right: 0; height: 44px; background: rgba(5,20,40,.85); color: #fff;
+    display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px; z-index: 50; }
+  #taskbar .tb-btn { padding: 6px 12px; background: rgba(255,255,255,.1); border-radius: 6px; cursor: pointer; }
+  #odStatus { margin-left: auto; }
+  textarea.term { width: 100%; height: 100%; border: none; background: #0b1622; color: #7ee787; font-family: monospace; padding: 10px; resize: none; outline: none; }
+  .filelist { padding: 10px; font-size: 14px; }
+  .filelist div { padding: 4px 0; border-bottom: 1px solid #eee; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="lockscreen">
+  <h1>V.M.-OneDrive</h1>
+  <input id="pin" type="password" placeholder="Code secret" maxlength="32">
+  <button onclick="unlock()">Deverrouiller</button>
+  <div class="err" id="lockErr"></div>
+</div>
+
+<div id="desktop">
+  <div class="icons">
+    <div class="icon" onclick="openWin('term')"><div class="glyph">&#9654;</div>Terminal</div>
+    <div class="icon" onclick="openWin('edit')"><div class="glyph">&#128221;</div>Editeur</div>
+    <div class="icon" onclick="openWin('files')"><div class="glyph">&#128193;</div>Fichiers</div>
+    <div class="icon" onclick="openWin('web')"><div class="glyph">&#127760;</div>Navigateur</div>
+  </div>
+</div>
+
+<div id="taskbar">
+  <span class="tb-btn" onclick="openWin('term')">Terminal</span>
+  <span class="tb-btn" onclick="openWin('edit')">Editeur</span>
+  <span class="tb-btn" onclick="openWin('files')">Fichiers</span>
+  <span class="tb-btn" onclick="openWin('web')">Web</span>
+  <span id="odStatus">OneDrive : local</span>
+</div>
+
+<script>
+// ---------- Verrou local (SHA-256 du code secret) ----------
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2,'0')).join('');
+}
+const PIN_KEY = 'vm-od-pin-hash';
+async function unlock() {
+  const pin = document.getElementById('pin').value;
+  if (!pin) { document.getElementById('lockErr').textContent = 'Entre un code.'; return; }
+  const h = await sha256(pin);
+  const stored = localStorage.getItem(PIN_KEY);
+  if (!stored) { localStorage.setItem(PIN_KEY, h); enterDesktop(); return; }
+  if (stored === h) { enterDesktop(); return; }
+  document.getElementById('lockErr').textContent = 'Code incorrect.';
+}
+function enterDesktop() {
+  document.getElementById('lockscreen').style.display = 'none';
+  document.getElementById('desktop').style.display = 'block';
+}
+
+// ---------- Gestionnaire de fenetres ----------
+let z = 10;
+const WINS = {
+  term: { title: 'Terminal', build: buildTerminal },
+  edit: { title: 'Editeur', build: buildEditor },
+  files: { title: 'Fichiers', build: buildFiles },
+  web:  { title: 'Navigateur', build: buildBrowser }
+};
+function openWin(kind) {
+  const id = 'win-' + kind;
+  if (document.getElementById(id)) { document.getElementById(id).style.zIndex = ++z; return; }
+  const w = document.createElement('div');
+  w.className = 'window'; w.id = id; w.style.zIndex = ++z;
+  w.style.left = (80 + WINS[kind].n*30) + 'px'; w.style.top = (60 + WINS[kind].n*24) + 'px';
+  w.style.width = '520px'; w.style.height = '340px';
+  w.innerHTML = '<div class="titlebar"><span>' + WINS[kind].title + '</span><span class="close">&#10005;</span></div><div class="content"></div>';
+  document.getElementById('desktop').appendChild(w);
+  w.querySelector('.close').onclick = () => w.remove();
+  dragify(w.querySelector('.titlebar'), w);
+  WINS[kind].build(w.querySelector('.content'));
+  WINS[kind].n = (WINS[kind].n || 0) + 1;
+}
+function dragify(bar, win) {
+  let sx, sy, ox, oy, drag = false;
+  bar.onmousedown = e => { drag = true; sx = e.clientX; sy = e.clientY; ox = win.offsetLeft; oy = win.offsetTop; };
+  document.addEventListener('mousemove', e => { if (drag) { win.style.left = (ox+e.clientX-sx)+'px'; win.style.top = Math.max(0, oy+e.clientY-sy)+'px'; } });
+  document.addEventListener('mouseup', () => drag = false);
+}
+
+// ---------- Terminal ----------
+function buildTerminal(box) {
+  const t = document.createElement('textarea');
+  t.className = 'term'; t.spellcheck = false;
+  t.value = 'V.M.-OneDrive terminal\nCommandes : help, ls, echo <txt>, save <nom> <txt>, cat <nom>, clear\n> ';
+  box.appendChild(t);
+  t.onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const lines = t.value.split('\n');
+    const cmd = lines[lines.length - 2] || '';
+    const argv = cmd.replace(/^>\s*/, '').trim().split(/\s+/);
+    let out = '';
+    const files = JSON.parse(localStorage.getItem('vm-fs') || '{}');
+    if (argv[0] === 'help') out = 'help | ls | echo <txt> | save <nom> <txt> | cat <nom> | clear';
+    else if (argv[0] === 'ls') out = Object.keys(files).join('\n') || '(vide)';
+    else if (argv[0] === 'echo') out = argv.slice(1).join(' ');
+    else if (argv[0] === 'save') { files[argv[1]] = argv.slice(2).join(' '); localStorage.setItem('vm-fs', JSON.stringify(files)); out = 'enregistre: ' + argv[1]; }
+    else if (argv[0] === 'cat') out = files[argv[1]] !== undefined ? files[argv[1]] : 'introuvable: ' + argv[1];
+    else if (argv[0] === 'clear') { t.value = '> '; return; }
+    else out = 'commande inconnue: ' + (argv[0] || '');
+    t.value += out + '\n> ';
+  };
+}
+
+// ---------- Editeur ----------
+function buildEditor(box) {
+  box.innerHTML = '<div style="padding:8px;display:flex;gap:8px">' +
+    '<input id="ed-name" placeholder="nom.txt" style="flex:0 0 140px;padding:6px">' +
+    '<button id="ed-save">Enregistrer</button></div>' +
+    '<textarea style="width:100%;height:calc(100% - 44px);border:none;outline:none;padding:10px;font-family:monospace"></textarea>';
+  box.querySelector('#ed-save').onclick = () => {
+    const files = JSON.parse(localStorage.getItem('vm-fs') || '{}');
+    files[box.querySelector('#ed-name').value || 'sans-nom.txt'] = box.querySelector('textarea').value;
+    localStorage.setItem('vm-fs', JSON.stringify(files));
+    box.querySelector('#ed-save').textContent = 'Enregistre !';
+    setTimeout(() => box.querySelector('#ed-save').textContent = 'Enregistrer', 1200);
+  };
+}
+
+// ---------- Explorateur ----------
+function buildFiles(box) {
+  const refresh = () => {
+    const files = JSON.parse(localStorage.getItem('vm-fs') || '{}');
+    box.innerHTML = '<div class="filelist">' +
+      (Object.keys(files).length ? Object.keys(files).map(k =>
+        '<div data-k="' + k + '">' + k + ' <small>(' + files[k].length + ' car.)</small></div>').join('')
+        : '(disque vide)') + '</div>';
+    box.querySelectorAll('.filelist div[data-k]').forEach(el => {
+      el.onclick = () => { localStorage.setItem('vm-open', el.dataset.k); openWin('edit'); };
+    });
+  };
+  refresh();
+  box.dataset.refresh = '1';
+}
+
+// ---------- Navigateur (v0.1 : iframe simple) ----------
+function buildBrowser(box) {
+  box.innerHTML = '<div style="padding:8px;display:flex;gap:8px">' +
+    '<input id="url" placeholder="https://exemple.com" style="flex:1;padding:6px">' +
+    '<button id="go">Aller</button></div>' +
+    '<iframe id="frame" style="width:100%;height:calc(100% - 44px);border:none"></iframe>';
+  box.querySelector('#go').onclick = () => {
+    box.querySelector('#frame').src = box.querySelector('#url').value;
+  };
+}
+</script>
+</body>
+</html>
