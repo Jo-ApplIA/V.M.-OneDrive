@@ -1,0 +1,13 @@
+{
+  "name": "vm-onedrive",
+  "version": "0.1.0",
+  "description": "Machine virtuelle personnelle dont l'etat vit dans OneDrive",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "npx serve app"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}
